@@ -24,25 +24,40 @@ BROWSE_LINK="https://www.gutenberg.org/ebooks/search/?sort_order=downloads"
 BROWSER="${BROWSER:-w3m}"
 READER="${READER:-""}"
 
+download_epub() (
+    temp="$(mktemp "$DIR/.epub.XXXXXX")" || exit 1
+    trap 'rm -f "$temp"' 0
+    trap 'exit 1' HUP INT TERM
+
+    curl -fL -o "$temp" "https://www.gutenberg.org/ebooks/$EBOOK_ID.epub.noimages" &&
+        [ -s "$temp" ] &&
+        mv -f "$temp" "$DIR/$EBOOK_ID.epub"
+)
+
+download_html() (
+    temp="$(mktemp -d "$DIR/.html.XXXXXX")" || exit 1
+    trap 'rm -rf "$temp"' 0
+    trap 'exit 1' HUP INT TERM
+
+    curl -fL -o "$temp/book.zip" "https://www.gutenberg.org/cache/epub/$EBOOK_ID/pg$EBOOK_ID-h.zip" &&
+        unzip -q "$temp/book.zip" -d "$temp/html" &&
+        [ -s "$temp/html/pg$EBOOK_ID-images.html" ] &&
+        mv "$temp/html" "$DIR"
+)
+
 if [ -n "$EBOOK_ID" ]; then
-    if [ ! -e "$DIR" ]; then
-        mkdir -p "$DIR"
-        cd "$DIR" || exit 1
-
-        if [ -z "$READER" ]; then
-            curl -L -O "https://www.gutenberg.org/files/$EBOOK_ID/$EBOOK_ID-h.zip"
-            unzip "$EBOOK_ID"-h.zip
-        else
-            curl -L -o "$EBOOK_ID".epub "https://www.gutenberg.org/ebooks/$EBOOK_ID.epub.noimages"
+    mkdir -p "$DIR" || exit 1
+    if [ -z "$READER" ]; then
+        book="$DIR/$EBOOK_ID-h/$EBOOK_ID-h.htm"
+        if [ ! -s "$book" ]; then
+            book="$DIR/html/pg$EBOOK_ID-images.html"
+            [ -s "$book" ] || download_html || exit 1
         fi
-    fi
-
-    if [ -d "$DIR" ]; then
-        if [ -z "$READER" ]; then
-            "$BROWSER" "$DIR/$EBOOK_ID-h/$EBOOK_ID-h.htm"
-        else
-            "$READER" "$DIR/$EBOOK_ID.epub"
-        fi
+        "$BROWSER" "$book"
+    else
+        book="$DIR/$EBOOK_ID.epub"
+        [ -s "$book" ] || download_epub || exit 1
+        "$READER" "$book"
     fi
 else
     "$BROWSER" "$BROWSE_LINK"
